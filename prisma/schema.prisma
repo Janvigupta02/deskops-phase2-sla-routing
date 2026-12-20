@@ -1,0 +1,59 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Holiday {
+  id          String   @id @default(cuid())
+  date        DateTime @db.Date
+  name        String
+  description String?
+  propertyId  String?  @map("property_id")
+  tenantId    String   @map("tenant_id")
+  isSample    Boolean  @default(false) @map("is_sample")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@unique([date, propertyId, tenantId])
+  @@index([tenantId])
+  @@index([propertyId])
+  @@index([date])
+  @@map("holidays")
+}
+
+model Property {
+  id        String   @id @default(cuid())
+  name      String
+  tenantId  String   @map("tenant_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([tenantId])
+  @@map("properties")
+}
+
+model SlaPolicy {
+  id                     String   @id @default(cuid())
+  propertyId             String   @map("property_id")
+  category               String
+  priority               String
+  firstResponseMinutes   Int      @map("first_response_minutes")
+  resolutionMinutes      Int      @map("resolution_minutes")
+  businessHoursStart     String   @map("business_hours_start") @db.VarChar(5) // HH:MM
+  businessHoursEnd       String   @map("business_hours_end") @db.VarChar(5)   // HH:MM
+  tenantId               String   @map("tenant_id")
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  @@unique([propertyId, category, priority])
+  @@index([tenantId])
+  @@index([propertyId])
+  @@map("sla_policies")
+}
