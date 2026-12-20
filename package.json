@@ -9,6 +9,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:ui": "vitest --ui",
+    "worker": "tsx src/worker/slaWorker.ts",
+    "worker:dev": "tsx watch src/worker/slaWorker.ts",
     "db:migrate": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
@@ -21,7 +23,9 @@
   "license": "MIT",
   "dependencies": {
     "@prisma/client": "^5.22.0",
-    "date-fns": "^4.1.0"
+    "bullmq": "^5.28.1",
+    "date-fns": "^4.1.0",
+    "ioredis": "^5.4.1"
   },
   "devDependencies": {
     "@types/jest": "^29.5.14",

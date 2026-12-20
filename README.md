@@ -7,6 +7,7 @@ Multi-tenant service desk with SLA management and intelligent ticket routing.
 ### Prerequisites
 - Node.js 22+
 - PostgreSQL 14+
+- Redis 7+
 - npm or yarn
 
 ### Installation
@@ -22,27 +23,33 @@ cd deskops-phase2-sla-routing
 npm install
 ```
 
-3. **Set up database**
+3. **Start services with Docker Compose**
 ```bash
-# Create PostgreSQL database
-createdb deskops_phase2_test
+docker-compose up -d
+```
 
+This will start:
+- PostgreSQL on port 5432
+- Redis on port 6379
+
+4. **Set up database**
+```bash
 # Copy environment variables
 cp .env.example .env
 
-# Update DATABASE_URL in .env with your PostgreSQL credentials
-# DATABASE_URL="postgresql://user:password@localhost:5432/deskops_phase2_test?schema=public"
-```
-
-4. **Run migrations**
-```bash
+# Generate Prisma Client
 npm run db:generate
+
+# Run migrations
 npm run db:migrate:deploy
+
+# Seed sample data
+npm run db:seed
 ```
 
-5. **Seed sample data**
+5. **Start the SLA worker**
 ```bash
-npm run db:seed
+npm run worker
 ```
 
 ## 🧪 Running Tests
@@ -71,18 +78,26 @@ deskops-phase2-sla-routing/
 │   ├── seed.ts                # Sample data seed script
 │   └── migrations/            # Database migrations
 ├── src/
-│   └── sla/
-│       ├── businessHours.ts   # Business hours calculator
-│       └── businessHours.test.ts # Tests
+│   ├── sla/
+│   │   ├── businessHours.ts   # Business hours calculator
+│   │   └── businessHours.test.ts # Tests
+│   └── worker/
+│       ├── redis.ts           # Redis connection config
+│       ├── slaQueue.ts        # BullMQ queue setup
+│       ├── slaQueue.test.ts   # Queue tests
+│       └── slaWorker.ts       # Job processor
 ├── package.json
 ├── tsconfig.json
-└── vitest.config.ts
+├── vitest.config.ts
+└── docker-compose.yml         # PostgreSQL + Redis
 ```
 
 ## 🔧 Available Scripts
 
 - `npm run dev` - Start development server
 - `npm run build` - Build for production
+- `npm run worker` - Start SLA worker (processes delayed jobs)
+- `npm run worker:dev` - Start worker in watch mode
 - `npm test` - Run tests once
 - `npm run test:watch` - Run tests in watch mode
 - `npm run test:ui` - Run tests with UI
@@ -138,14 +153,80 @@ const deadline = addBusinessHours(current, 20, holidays);
 // Returns: Wednesday 2 PM (20 business hours later)
 ```
 
+## 🔄 SLA Job Queue (BullMQ)
+
+The system uses BullMQ with Redis for delayed job scheduling.
+
+### How It Works
+
+1. **When a ticket is created** with an SLA target:
+   - Two delayed jobs are scheduled in Redis
+   - **Warning job** at 75% of SLA time
+   - **Escalation job** at 100% of SLA time (breach)
+
+2. **Job Processing**:
+   - Each job re-checks ticket state before acting
+   - If ticket is resolved, job exits without action
+   - If ticket is still open, warning/escalation triggers
+
+3. **Job Reliability**:
+   - Jobs persist in Redis (survives worker restarts)
+   - Automatic retry with exponential backoff (3 attempts)
+   - Failed jobs preserved for debugging
+
+### Example Usage
+
+```typescript
+import { scheduleSlaTasks, cancelSlaJobs } from './src/worker/slaQueue';
+
+// Schedule SLA jobs for a new ticket
+const { warningJob, escalationJob } = await scheduleSlaTasks(
+  'ticket-123',      // ticketId
+  'tenant-001',      // tenantId
+  targetTime,        // ISO timestamp
+  60                 // SLA minutes
+);
+
+// Cancel all SLA jobs when ticket is resolved
+await cancelSlaJobs('ticket-123');
+```
+
+### Running the Worker
+
+```bash
+# Development mode (auto-reload)
+npm run worker:dev
+
+# Production mode
+npm run worker
+```
+
+### Job States
+
+- **Delayed**: Job scheduled, waiting for delay to expire
+- **Active**: Job currently being processed
+- **Completed**: Job finished successfully
+- **Failed**: Job failed after all retries
+
 ## ✅ Test Coverage
 
 Current tests verify:
+
+### Business Hours Calendar
 - ✅ Weekend skipping (Saturday/Sunday)
 - ✅ Holiday skipping
 - ✅ Tickets raised outside business hours
 - ✅ Tickets raised before business hours
 - ✅ Multiple days of business hours calculation
+
+### SLA Queue (BullMQ)
+- ✅ Delayed job creation and state verification
+- ✅ Two jobs (75% warning, 100% escalation) scheduled per ticket
+- ✅ Jobs exit without action when ticket is resolved
+- ✅ Job retry with exponential backoff on failure
+- ✅ Job cancellation when ticket resolved
+- ✅ Multiple tickets with separate job schedules
+- ✅ Job priority (warning > escalation)
 
 Run `npm test` to verify all tests pass.
 
@@ -156,6 +237,12 @@ Run `npm test` to verify all tests pass.
 - ✅ Weekend and holiday tests passing
 - ✅ Database schema and migrations
 - ✅ Seed data with sample flag
+- ✅ BullMQ job queue with delayed jobs
+- ✅ Warning jobs at 75% threshold
+- ✅ Escalation jobs at 100% threshold
+- ✅ Job state re-checking before action
+- ✅ Job retry with exponential backoff
+- ✅ Graceful shutdown (no job loss)
 
 ### In Progress
 - SLA Policy CRUD API
