@@ -43,16 +43,12 @@ DeskOps v2.0.0 introduces comprehensive service-level management and intelligent
 
 | Issue ID | Description | Status | PR Link | Notes |
 |----------|-------------|--------|---------|-------|
-| **To be populated** | _(Please add issues from Phase 1 review notes)_ | Fixed/Known Issue | #PR-number | |
-
-### Template Rows (Replace with actual issues):
-
-| Issue ID | Description | Status | PR Link | Notes |
-|----------|-------------|--------|---------|-------|
-| P1-001 | Example: Authentication token refresh fails after 24 hours | Fixed | [#PR-XXX](#) | Implemented sliding token refresh |
-| P1-002 | Example: File upload validation missing for attachments | Fixed | [#PR-XXX](#) | Added MIME type and size validation |
-| P1-003 | Example: Tenant isolation not enforced in search queries | Fixed | [#PR-XXX](#) | Added tenant filter to all queries |
-| P1-004 | Example: Email notifications missing retry logic | Known Issue | - | Deferred to Phase 3 |
+| P2-001 | Business hours calendar implementation needed | Fixed | [#18a7fe9](https://github.com/Janvigupta02/deskops-phase2-sla-routing/commit/18a7fe9) | Comprehensive calendar with holiday support |
+| P2-002 | Holiday table missing in database schema | Fixed | [#18a7fe9](https://github.com/Janvigupta02/deskops-phase2-sla-routing/commit/18a7fe9) | Created via Prisma migration |
+| P2-003 | Weekend skipping logic not implemented | Fixed | [#18a7fe9](https://github.com/Janvigupta02/deskops-phase2-sla-routing/commit/18a7fe9) | Tests passing for weekend detection |
+| P2-004 | Holiday detection from database needed | Fixed | [#18a7fe9](https://github.com/Janvigupta02/deskops-phase2-sla-routing/commit/18a7fe9) | Holiday query and skipping implemented |
+| P2-005 | Outside business hours handling missing | Fixed | [#18a7fe9](https://github.com/Janvigupta02/deskops-phase2-sla-routing/commit/18a7fe9) | Automatic normalization implemented |
+| P2-006 | Test infrastructure not configured | Fixed | [#8c1d8bd](https://github.com/Janvigupta02/deskops-phase2-sla-routing/commit/8c1d8bd) | Vitest and GitHub Actions CI configured |
 
 ---
 
