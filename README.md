@@ -174,6 +174,29 @@ The system uses BullMQ with Redis for delayed job scheduling.
    - Automatic retry with exponential backoff (3 attempts)
    - Failed jobs preserved for debugging
 
+### SLA Clock Pause/Resume
+
+**Automatic pause when ticket goes on-hold:**
+```typescript
+// When ticket status changes to 'on-hold'
+await handleTicketStatusChange(ticketId, 'on-hold', 'open');
+// SLA clock pauses - no time accumulates
+```
+
+**Automatic resume when ticket leaves on-hold:**
+```typescript
+// When ticket status changes from 'on-hold' to any other status
+await handleTicketStatusChange(ticketId, 'in-progress', 'on-hold');
+// SLA clock resumes - time starts accumulating again
+```
+
+**Key Features:**
+- ⏸️  Time does NOT accumulate while ticket is on-hold
+- ▶️  Time resumes accumulating after leaving on-hold
+- 📊 Paused time is excluded from SLA calculations
+- 🔄 Supports multiple pause/resume cycles
+- ⏱️  Accurate time remaining after any number of pauses
+
 ### Example Usage
 
 ```typescript
@@ -228,6 +251,14 @@ Current tests verify:
 - ✅ Multiple tickets with separate job schedules
 - ✅ Job priority (warning > escalation)
 
+### SLA Clock Pause/Resume
+- ✅ Clock does not move while ticket is on-hold
+- ✅ Clock resumes after leaving on-hold state
+- ✅ Multiple pause/resume cycles supported
+- ✅ Paused time excluded from SLA calculation
+- ✅ Time remaining calculated correctly after resume
+- ✅ Automatic pause/resume on status change
+
 Run `npm test` to verify all tests pass.
 
 ## 🎯 Phase 2 Features
@@ -243,6 +274,9 @@ Run `npm test` to verify all tests pass.
 - ✅ Job state re-checking before action
 - ✅ Job retry with exponential backoff
 - ✅ Graceful shutdown (no job loss)
+- ✅ SLA clock pause on on-hold state
+- ✅ SLA clock resume on leaving on-hold
+- ✅ Multiple pause/resume cycles supported
 
 ### In Progress
 - SLA Policy CRUD API
