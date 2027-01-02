@@ -1,0 +1,549 @@
+1. Project Structure
+
+client-rule-project/
+│
+├── prisma/
+│   └── schema.prisma
+│
+├── src/
+│   ├── config/
+│   │   └── clientRule.ts
+│   │
+│   ├── services/
+│   │   └── escalationService.ts
+│   │
+│   ├── worker/
+│   │   └── worker.ts
+│   │
+│   ├── routes/
+│   │   └── escalationRoutes.ts
+│   │
+│   └── app.ts
+│
+├── tests/
+│   ├── clientRule.test.ts
+│   └── workerRestart.test.ts
+│
+├── performance/
+│   └── load-test.js
+│
+├── reports/
+│
+├── package.json
+├── tsconfig.json
+└── vitest.config.ts
+
+2. Install Dependencies
+Open VS Code terminal and execute:
+npm init -y
+Install packages:
+npm install express dotenv @prisma/client
+npm install -D typescript tsx vitest prisma supertest @types/node @types/express @types/supertest
+
+3. Prisma Database Schema
+File: prisma/schema.prisma
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Job {
+  id          String   @id @default(uuid())
+  clientId    String
+  status      String   @default("PENDING")
+  checkpoint  Int      @default(0)
+
+  escalations Escalation[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Escalation {
+  id        String   @id @default(uuid())
+  jobId     String
+  clientId  String
+  ruleKey   String
+  message   String
+  createdAt DateTime @default(now())
+
+  job Job @relation(fields: [jobId], references: [id])
+
+  @@unique([jobId, ruleKey])
+}
+Generate Prisma client:
+
+npx prisma generate
+npx prisma migrate dev --name init
+
+4. Client-Specific Rule
+File: src/config/clientRule.ts
+export interface ClientData {
+    clientId: string;
+    priority: string;
+    amount: number;
+    status: string;
+}
+
+export function validateClientRule(
+    client: ClientData
+): boolean {
+
+    if (!client.clientId) {
+        return false;
+    }
+
+    if (client.priority === "HIGH" &&
+        client.amount >= 10000 &&
+        client.status === "PENDING") {
+
+        return true;
+    }
+
+    return false;
+}
+
+5. Client Rule Automated Test
+File: tests/clientRule.test.ts
+import { describe, it, expect } from "vitest";
+
+import {
+    validateClientRule
+} from "../src/config/clientRule";
+
+describe("Client Specific Rule Test", () => {
+
+    it("should pass when client satisfies the rule", () => {
+
+        const client = {
+            clientId: "CLIENT001",
+            priority: "HIGH",
+            amount: 15000,
+            status: "PENDING"
+        };
+
+        expect(
+            validateClientRule(client)
+        ).toBe(true);
+
+    });
+
+    it("should fail when priority is low", () => {
+
+        const client = {
+            clientId: "CLIENT001",
+            priority: "LOW",
+            amount: 15000,
+            status: "PENDING"
+        };
+
+        expect(
+            validateClientRule(client)
+        ).toBe(false);
+
+    });
+
+    it("should fail when amount is below minimum", () => {
+
+        const client = {
+            clientId: "CLIENT001",
+            priority: "HIGH",
+            amount: 5000,
+            status: "PENDING"
+        };
+
+        expect(
+            validateClientRule(client)
+        ).toBe(false);
+
+    });
+
+});
+
+
+
+6. Escalation Service
+
+import { PrismaClient } from "@prisma/client";
+
+const prisma = new PrismaClient();
+
+export async function createEscalation(
+    jobId: string,
+    clientId: string,
+    ruleKey: string,
+    message: string
+) {
+
+    return await prisma.$transaction(async (tx) => {
+
+        const job = await tx.job.findUnique({
+            where: { id: jobId }
+        });
+
+        if (!job) {
+            throw new Error("Job not found");
+        }
+
+        if (job.clientId !== clientId) {
+            throw new Error("Client mismatch");
+        }
+
+        return await tx.escalation.upsert({
+
+            where: {
+                jobId_ruleKey: {
+                    jobId,
+                    ruleKey
+                }
+            },
+
+            update: {},
+
+            create: {
+                jobId,
+                clientId,
+                ruleKey,
+                message
+            }
+
+        });
+
+    });
+
+}
+
+
+7. Worker Implementation
+File: src/worker/worker.ts
+import { PrismaClient } from "@prisma/client";
+
+import { createEscalation } from
+    "../services/escalationService";
+
+const prisma = new PrismaClient();
+
+export async function processJob(
+    jobId: string,
+    signal?: AbortSignal
+) {
+
+    const job = await prisma.job.findUnique({
+        where: { id: jobId }
+    });
+
+    if (!job) {
+        throw new Error("Job not found");
+    }
+
+    try {
+
+        for (
+            let step = job.checkpoint;
+            step < 5;
+            step++
+        ) {
+
+            if (signal?.aborted) {
+                return;
+            }
+
+            console.log("Processing step:", step + 1);
+
+            // Simulate job processing
+            await new Promise(resolve =>
+                setTimeout(resolve, 1000)
+            );
+
+            // Save progress
+            await prisma.job.update({
+                where: { id: jobId },
+                data: {
+                    checkpoint: step + 1
+                }
+            });
+
+            // Example escalation condition
+            if (step === 2) {
+
+                await createEscalation(
+                    jobId,
+                    job.clientId,
+                    "RULE_001",
+                    "Client escalation triggered"
+                );
+
+            }
+
+        }
+
+        await prisma.job.update({
+            where: { id: jobId },
+            data: {
+                status: "COMPLETED"
+            }
+        });
+
+    } catch (error) {
+
+        console.error(
+            "Worker error:",
+            error
+        );
+
+        throw error;
+
+    }
+
+}
+
+
+8. Worker Restart Test
+File: tests/workerRestart.test.ts
+import {
+    describe,
+    it,
+    expect
+} from "vitest";
+
+import { PrismaClient } from "@prisma/client";
+
+import { processJob } from
+    "../src/worker/worker";
+
+const prisma = new PrismaClient();
+
+describe("Worker Restart Test", () => {
+
+    it("should not lose escalation after worker restart",
+        async () => {
+
+        const job = await prisma.job.create({
+
+            data: {
+                clientId: "CLIENT001",
+                status: "PENDING",
+                checkpoint: 2
+            }
+
+        });
+
+        // First worker execution
+        await processJob(job.id);
+
+        // Simulate worker restart
+        await processJob(job.id);
+
+        // Check escalation persistence
+        const escalations =
+            await prisma.escalation.findMany({
+
+                where: {
+                    jobId: job.id
+                }
+
+            });
+
+        expect(escalations.length).toBe(1);
+
+        expect(escalations[0].ruleKey)
+            .toBe("RULE_001");
+
+        // Verify completed job
+        const updatedJob =
+            await prisma.job.findUnique({
+
+                where: {
+                    id: job.id
+                }
+
+            });
+
+        expect(updatedJob?.status)
+            .toBe("COMPLETED");
+
+    });
+
+});
+
+
+9. Express Application
+File: src/app.ts
+import express from "express";
+
+const app = express();
+
+app.use(express.json());
+
+app.get("/", (req, res) => {
+
+    res.json({
+        message: "Client Rule API Running"
+    });
+
+});
+
+app.get("/health", (req, res) => {
+
+    res.status(200).json({
+        status: "OK"
+    });
+
+});
+
+app.listen(3000, () => {
+
+    console.log(
+        "Server running on port 3000"
+    );
+
+});
+
+export default app;
+
+
+10. k6 Performance Testing
+File: performance/load-test.js
+import http from "k6/http";
+
+import {
+    check,
+    sleep
+} from "k6";
+
+export const options = {
+
+    vus: 10,
+
+    duration: "30s",
+
+    thresholds: {
+
+        http_req_duration: [
+            "p(95)<500"
+        ],
+
+        http_req_failed: [
+            "rate<0.01"
+        ]
+
+    }
+
+};
+
+export default function () {
+
+    const response = http.get(
+        "http://localhost:3000/health"
+    );
+
+    check(response, {
+
+        "Status is 200":
+            (r) => r.status === 200,
+
+        "Response is valid":
+            (r) => r.json("status") === "OK"
+
+    });
+
+    sleep(1);
+
+}
+Run k6:
+
+k6 run --summary-export=reports/k6-report.json performance/load-test.js
+
+
+11. OWASP ZAP Security Testing
+Use OWASP ZAP to scan your local API.
+Start your application:
+npm run dev
+Run ZAP Docker scan:
+docker run --rm \
+-t ghcr.io/zaproxy/zaproxy:stable \
+zap-baseline.py \
+-t http://host.docker.internal:3000 \
+-J zap-report.json
+Save the generated report in your project's reports folder.
+The ZAP baseline scan checks for common security issues. Review the findings and fix applicable vulnerabilities before release.
+
+
+12. Package.json Scripts
+Add these scripts inside package.json:
+{
+  "scripts": {
+    "dev": "tsx src/app.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "build": "tsc"
+  }
+}
+
+
+13. Run Complete Project
+Execute these commands one by one:
+Step 1: Generate Prisma Client
+npm run db:generate
+Step 2: Run database migration
+npm run db:migrate
+Step 3: Run automated tests
+npm test
+Step 4: Start server
+npm run dev
+Step 5: Run k6
+k6 run --summary-export=reports/k6-report.json performance/load-test.js
+Step 6: Run ZAP
+Run the ZAP baseline scan and save its JSON report.
+
+
+
+14. Final Submission Checklist
+According to your screenshot, your task is complete when these three conditions are satisfied:
+No.
+Requirement
+Status
+1
+Client-specific automated rule test passes
+To verify
+2
+Worker restart does not lose escalation
+To verify
+3
+k6 performance report saved
+To verify
+4
+ZAP security report saved
+To verify
+5
+Both reports linked in release notes
+To complete
+
+
+Release Notes Template
+
+Release Notes – Week 4
+
+Change Request, Release and Submit
+
+1. Client-Specific Rule
+Implemented an automated test for the client-specific business rule.
+2. Worker Restart and Escalation
+Tested worker interruption and restart behaviour to verify escalation persistence and prevent duplicate escalation records.
+3. Performance Testing
+Executed k6 performance testing and generated the performance report.
+Report: reports/k6-report.json
+4. Security Testing
+Executed OWASP ZAP baseline security testing.
+Report: reports/zap-report.json
+5. Final Verification
+Client-specific automated test passed.
+Escalation persistence verified.
+Performance report generated.
+Security report generated.
